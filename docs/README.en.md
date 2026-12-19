@@ -1,6 +1,6 @@
-# Earth Code
+![Earth Code](earth-code.jpg)
 
-**A local workbench for geospatial research and cartography**
+## A local workbench for geospatial research and cartography
 
 [简体中文](../README.md) · [Quick start](#quick-start) · [Analysis examples](guide.md) · [Community setup](community.md) · [Contributing](../CONTRIBUTING.md)
 
