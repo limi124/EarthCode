@@ -1,0 +1,47 @@
+# Local sessions, datasets, results and configuration
+/.workbench/
+/.rsi/
+/outputs/
+/data/
+/downloads/
+/artifacts/
+*.local.json
+.env
+.env.*
+!.env.example
+secrets.json
+credentials*.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite*
+*.db
+*.db-*
+*.log
+
+# Python, desktop builds and OpenCode-generated dependencies
+.venv*/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+/bin/
+/runtime/
+/build/
+/dist/
+node_modules/
+/.opencode/*
+!/.opencode/agents/
+!/.opencode/skills/
+*.exe
+*.zip
+*.7z
+
+# Editor and OS metadata
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

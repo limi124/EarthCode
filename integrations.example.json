@@ -1,0 +1,32 @@
+{
+  "qgis-desktop": {
+    "enabled": false,
+    "port": 9876
+  },
+  "arcgis-pro": {
+    "enabled": false,
+    "python": "{env:RESEARCH_ARCPY_PYTHON}",
+    "root": "{project}"
+  },
+  "arcgis-bridge": {
+    "enabled": false,
+    "url": ""
+  },
+  "arcgis-web": {
+    "enabled": false,
+    "portal": "https://www.arcgis.com",
+    "feature_hosts": ["sampleserver6.arcgisonline.com"],
+    "token_hosts": [],
+    "token_env": "ARCGIS_PORTAL_TOKEN",
+    "root": "{project}"
+  },
+  "arcgis-location": {
+    "enabled": false,
+    "url": "{env:ARCGIS_LOCATION_MCP_URL}",
+    "headers": {"Authorization": "Bearer {env:ARCGIS_LOCATION_TOKEN}"}
+  },
+  "arcgis-docs": {
+    "enabled": false,
+    "url": "https://developers-mcp.arcgis.com/mcp"
+  }
+}

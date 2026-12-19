@@ -1,0 +1,9 @@
+{
+  "width": 8,
+  "height": 4.5,
+  "colors": ["#007e87", "#3c5f99", "#d67932"],
+  "font_family": "DejaVu Sans",
+  "font_size": 11,
+  "dpi": 180,
+  "grid": true
+}

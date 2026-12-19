@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Earth Code</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5.5' fill='%23ffffff'/%3E%3Cpath fill='%23111318' d='M6.6 3H19.6V6.2H8L6.4 7.8V16.2L8 17.8H19.6L16.8 21H5.8L3.2 18.4V6.4Z'/%3E%3Cpath fill='%231d4ed8' d='M9 8.5H17.8V11.2H12V12.8H17.8V15.5H9Z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/app.css">
+  <script src="/p0.js" defer></script>
+  <script src="/app.js" defer></script>
+  <script src="/community.js" defer></script>
+</head>
+<body>
+  <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
+
+  <aside class="sidebar" aria-label="工作台导航" id="sidebar">
+    <header class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none">
+          <path fill="#111318" d="M6.6 3H19.6V6.2H8L6.4 7.8V16.2L8 17.8H19.6L16.8 21H5.8L3.2 18.4V6.4Z"/>
+          <path fill="#1d4ed8" d="M9 8.5H17.8V11.2H12V12.8H17.8V15.5H9Z"/>
+        </svg>
+      </span>
+      <div class="brand-copy">
+        <span class="brand-name">Earth Code</span>
+      </div>
+    </header>
+
+    <button class="new-chat" id="new-chat" type="button">
+      <span data-icon="plus"></span>
+      <span>新建研究对话</span>
+    </button>
+
+    <nav class="nav-views" aria-label="主视图切换">
+      <button type="button" class="nav-item active" id="nav-workspace" data-view="workspace" aria-current="page">
+        <span data-icon="compass"></span>
+        <span>工作台</span>
+      </button>
+      <button type="button" class="nav-item" id="nav-community" data-action="community">
+        <span data-icon="gallery"></span>
+        <span>地理社区</span>
+      </button>
+    </nav>
+
+    <section class="sidebar-group" aria-labelledby="data-heading">
+      <h2 id="data-heading">获取数据</h2>
+      <button type="button" class="nav-item" data-action="study"><span data-icon="globe"></span><span id="study-label">设置研究区</span></button>
+      <button type="button" class="nav-item" data-action="downloads"><span data-icon="download"></span><span id="downloads-label">下载任务</span></button>
+      <button type="button" class="nav-item" data-action="admin"><span data-icon="globe"></span><span>行政区边界</span></button>
+      <button type="button" class="nav-item" data-action="osm"><span data-icon="network"></span><span>OSM 矢量数据</span></button>
+      <button type="button" class="nav-item" data-action="dem"><span data-icon="mountain"></span><span>高程 DEM</span></button>
+      <button type="button" class="nav-item" data-action="upload"><span data-icon="upload"></span><span>上传本地图层</span></button>
+    </section>
+
+    <section class="threads" aria-labelledby="threads-heading">
+      <h2 id="threads-heading">研究对话</h2>
+      <div id="thread-list"></div>
+    </section>
+
+    <section class="sidebar-group sidebar-env" aria-labelledby="env-heading">
+      <h2 id="env-heading">扩展与连接</h2>
+      <div class="env-grid">
+        <button type="button" class="nav-item compact" data-action="skills"><span data-icon="skill"></span><span>技能库</span></button>
+        <button type="button" class="nav-item compact" data-action="gis"><span data-icon="plug"></span><span>GIS 连接（ArcGIS / QGIS）</span></button>
+        <button type="button" class="nav-item compact" data-action="gee"><span data-icon="globe"></span><span>GEE 配置</span></button>
+      </div>
+    </section>
+
+    <footer class="sidebar-footer">
+      <button type="button" class="nav-item" data-action="account"><span data-icon="person"></span><span>社区账号</span></button>
+      <button type="button" class="nav-item" data-action="settings">
+        <span data-icon="settings"></span>
+        <span>设置</span>
+        <span class="footer-indicator" id="model-indicator" aria-hidden="true"></span>
+      </button>
+    </footer>
+  </aside>
+
+  <main class="workspace" data-ui>
+    <!-- Workspace View -->
+    <div class="view-shell" id="view-workspace">
+      <header class="topbar">
+        <div class="topbar-title">
+          <button class="mobile-menu icon-button" id="mobile-menu" type="button" aria-label="打开导航" data-icon="menu"></button>
+          <button class="icon-button sidebar-toggle" id="toggle-sidebar" type="button" aria-label="展开或收起左侧栏" title="展开或收起左侧栏 (Ctrl+B)" data-icon="sidebarLeft"></button>
+          <span class="thread-title-text" id="thread-title">工作台</span>
+          <button id="rename" type="button" class="icon-button" aria-label="重命名对话" title="重命名对话" data-icon="edit"></button>
+        </div>
+        <div class="topbar-actions">
+          <button class="pill-btn" type="button" data-action="skills" id="skills-pill" title="管理当前对话启用的技能">
+            <span data-icon="skill"></span>
+            <span id="skills-count">技能</span>
+          </button>
+          <button class="pill-btn model" type="button" data-action="settings" title="配置模型">
+            <span class="status-dot" id="model-dot" aria-hidden="true"></span>
+            <span id="model-label">配置模型</span>
+          </button>
+          <button class="icon-button pane-toggle" id="toggle-map-pane" type="button" aria-label="展开或收起地图画布" title="展开或收起地图画布" data-icon="sidebarRight"></button>
+        </div>
+      </header>
+
+      <div class="panes" id="panes">
+        <section class="conversation" aria-label="对话消息">
+          <div class="history" id="history" aria-live="polite"></div>
+          <div class="composer-wrap">
+            <form class="composer" id="composer">
+              <label class="sr-only" for="prompt">输入研究任务</label>
+              <textarea id="prompt" rows="2" maxlength="16000" placeholder="描述你的空间分析任务、数据统计或制图需求…" required></textarea>
+              <div class="composer-actions">
+                <div class="composer-left">
+                  <button type="button" class="quiet" data-action="upload"><span data-icon="clip"></span><span>添加图层</span></button>
+                  <span class="composer-hint">Enter 发送 · Shift+Enter 换行</span>
+                </div>
+                <button type="submit" class="primary" id="send"><span data-icon="send"></span><span>发送</span></button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <aside class="map-pane" id="map-pane" aria-label="地图和图层">
+          <div class="map-stage-section">
+            <div class="panel-head">
+              <div class="panel-head-left">
+                <h1>地图画布</h1>
+                <span class="badge" id="source-badge" hidden></span>
+              </div>
+              <div class="panel-head-actions">
+                <button class="icon-button" id="zoom-map" type="button" aria-label="放大预览地图" title="放大预览" data-icon="expand" hidden></button>
+                <button class="quiet small publish-map" id="publish-map" type="button" data-action="publish" hidden><span data-icon="share"></span><span>发布</span></button>
+              </div>
+            </div>
+
+            <div class="map-view" id="map-view">
+              <div class="empty-map" id="empty-map">
+                <span class="empty-map-icon" data-icon="layers"></span>
+                <p>暂无活动图层</p>
+                <span>从左侧获取 OSM / DEM 或上传本地数据</span>
+              </div>
+              <img id="preview" alt="当前图层的地图预览" hidden>
+              <button type="button" class="map-zoom-pill" id="map-zoom-pill" hidden>
+                <span data-icon="expand"></span>
+                <span>查看大图</span>
+              </button>
+            </div>
+
+            <div class="map-meta">
+              <div class="map-caption" id="map-caption">添加数据后预览地图</div>
+              <div class="map-bounds" id="map-bounds" hidden></div>
+            </div>
+
+            <div class="map-controls">
+              <label class="field" for="style">
+                <span>出图风格</span>
+                <select id="style"></select>
+              </label>
+              <button id="customize-map" type="button" class="quiet bordered" title="自定义色带、标题、单位、底色与导出参数"><span data-icon="sliders"></span><span>自定义</span></button>
+              <label class="field format" for="format">
+                <span>格式</span>
+                <select id="format">
+                  <option>PNG</option>
+                  <option>PDF</option>
+                  <option>SVG</option>
+                </select>
+              </label>
+              <button id="export" type="button" class="primary"><span data-icon="download"></span><span>导出</span></button>
+            </div>
+          </div>
+
+          <section class="layers" aria-labelledby="layers-heading">
+            <div class="panel-tabs" role="tablist">
+              <button type="button" class="panel-tab active" role="tab" aria-selected="true" data-tab="layers" id="layers-heading">
+                <span>图层</span>
+                <span class="tab-count" id="layer-count">0</span>
+              </button>
+              <button type="button" class="panel-tab" role="tab" aria-selected="false" data-tab="exports" id="exports-heading">
+                <span>产出文件</span>
+                <span class="tab-count" id="export-count">0</span>
+              </button>
+              <button class="icon-button tab-add" type="button" data-action="upload" data-icon="plus" aria-label="添加图层" title="上传本地图层"></button>
+            </div>
+            <div class="tab-panel" id="tab-layers" role="tabpanel">
+              <div id="layer-list"></div>
+            </div>
+            <div class="tab-panel" id="tab-exports" role="tabpanel" hidden>
+              <div id="exports" class="exports"></div>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </div>
+
+    <!-- Community View (Full Workspace View: Geography Community) -->
+    <div class="view-shell community-view" id="view-community" hidden>
+      <header class="topbar">
+        <div class="topbar-title">
+          <button class="mobile-menu icon-button" id="community-mobile-menu" type="button" aria-label="打开导航" data-icon="menu"></button>
+          <button class="icon-button sidebar-toggle" id="community-toggle-sidebar" type="button" aria-label="展开或收起左侧栏" title="展开或收起左侧栏 (Ctrl+B)" data-icon="sidebarLeft"></button>
+          <span class="thread-title-text">地理社区</span>
+          <span class="badge" id="community-scope-badge">本机社区</span>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" id="community-account" class="pill-btn">注册 / 登录</button>
+          <button type="button" id="community-new-post" class="quiet bordered"><span data-icon="edit"></span><span>发帖答疑</span></button>
+          <button type="button" id="community-publish" class="primary"><span data-icon="share"></span><span>分享当前地图</span></button>
+        </div>
+      </header>
+      <div class="community-body">
+        <div class="community-intro">
+          <div>
+            <h1>地理科研社区 · 作品分享与技术答疑</h1>
+            <p class="subtle">分享空间制图成果、交流 GIS / 遥感 / 论文出图问题，支持高校与科研单位身份展示。</p>
+          </div>
+          <button type="button" class="quiet" id="community-refresh"><span data-icon="refresh"></span><span>刷新</span></button>
+        </div>
+        <div class="community-controls">
+          <div class="community-tabs" role="tablist" id="community-tabs">
+            <button type="button" class="community-tab active" role="tab" aria-selected="true" data-kind="all"><span>全部</span><span class="tab-count" id="count-all">0</span></button>
+            <button type="button" class="community-tab" role="tab" aria-selected="false" data-kind="map"><span>作品分享</span><span class="tab-count" id="count-map">0</span></button>
+            <button type="button" class="community-tab" role="tab" aria-selected="false" data-kind="qa"><span>发帖答疑</span><span class="tab-count" id="count-qa">0</span></button>
+            <button type="button" class="community-tab" role="tab" aria-selected="false" data-kind="discussion"><span>经验交流</span><span class="tab-count" id="count-discussion">0</span></button>
+          </div>
+          <div class="gh-search-wrap community-search">
+            <span data-icon="search"></span>
+            <input type="search" id="community-search" class="gh-search-input" placeholder="搜索标题、内容、标签或学校/单位…">
+          </div>
+        </div>
+        <div class="community-feed" id="community-feed"></div>
+      </div>
+    </div>
+  </main>
+
+  <input id="upload-file" type="file" accept=".geojson,.json,.gpkg,.kml,.fgb,.zip,.tif,.tiff" hidden>
+  <input id="skill-file" type="file" accept=".md,.zip" hidden>
+
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <header>
+      <h2 id="dialog-title"></h2>
+      <button id="dialog-close" type="button" class="icon-button" data-icon="close" aria-label="关闭弹窗"></button>
+    </header>
+    <div id="dialog-content"></div>
+  </dialog>
+
+  <dialog id="lightbox" class="lightbox" aria-label="地图大图预览">
+    <div class="lightbox-bar">
+      <div class="lightbox-info">
+        <strong id="lightbox-title">地图预览</strong>
+        <span id="lightbox-meta" class="subtle"></span>
+      </div>
+      <div class="lightbox-actions">
+        <a id="lightbox-download" class="quiet" download hidden><span data-icon="download"></span><span>下载原图</span></a>
+        <button id="lightbox-close" type="button" class="icon-button" data-icon="close" aria-label="关闭大图"></button>
+      </div>
+    </div>
+    <div class="lightbox-stage">
+      <img id="lightbox-img" alt="地图高清预览">
+    </div>
+  </dialog>
+
+  <div class="notice" id="notice" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

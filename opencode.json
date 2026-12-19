@@ -1,0 +1,32 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "research",
+  "agent": {
+    "research": {
+      "permission": {
+        "qgis-desktop_execute_code": "deny",
+        "qgis-desktop_remove_layer": "ask",
+        "qgis-desktop_save_project": "ask",
+        "edit": {
+          "*": "allow",
+          ".opencode/agents/*": "deny",
+          ".opencode/skills/*": "deny",
+          "opencode.json": "deny",
+          "scripts/checks.py": "deny",
+          "scripts/rsi.py": "deny"
+        },
+        "bash": {
+          "*": "allow",
+          "ssh *": "ask",
+          "scp *": "ask",
+          "*remote.py*--execute*": "ask",
+          "*compute.py*submit*": "ask",
+          "*compute.py*resume*": "ask",
+          "*compute.py*cancel*": "ask",
+          "*rsi.py*promote*": "deny",
+          "*rsi.py*rollback*": "deny"
+        }
+      }
+    }
+  }
+}

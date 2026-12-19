@@ -1,0 +1,17 @@
+{
+  "profiles": {
+    "local": {
+      "provider": "local",
+      "hourly_price": 0,
+      "currency": "CNY",
+      "max_minutes": 15
+    },
+    "my-gpu": {
+      "provider": "ssh",
+      "ssh_target": "my-research-gpu",
+      "python": "python3",
+      "remote_directory": "research-agent-runs",
+      "max_minutes": 30
+    }
+  }
+}
