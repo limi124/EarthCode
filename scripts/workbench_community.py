@@ -1,6 +1,7 @@
 """Local map community, account sessions, and optional SMTP sign-in."""
 
 from contextlib import closing, contextmanager
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 import hashlib
 import hmac
@@ -23,7 +24,8 @@ CREATE TABLE IF NOT EXISTS codes(
 );
 CREATE TABLE IF NOT EXISTS accounts(
     id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
-    affiliation TEXT NOT NULL DEFAULT ''
+    affiliation TEXT NOT NULL DEFAULT '', registered_at INTEGER NOT NULL DEFAULT 0,
+    last_active INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS sessions(
     digest TEXT PRIMARY KEY, account INTEGER NOT NULL REFERENCES accounts(id), expires INTEGER NOT NULL,
@@ -32,14 +34,22 @@ CREATE TABLE IF NOT EXISTS sessions(
 CREATE TABLE IF NOT EXISTS posts(
     id INTEGER PRIMARY KEY, account INTEGER NOT NULL REFERENCES accounts(id),
     title TEXT NOT NULL, description TEXT NOT NULL, image BLOB NOT NULL, created INTEGER NOT NULL,
-    kind TEXT NOT NULL DEFAULT 'map', tags TEXT NOT NULL DEFAULT ''
+    kind TEXT NOT NULL DEFAULT 'map', tags TEXT NOT NULL DEFAULT '',
+    solved INTEGER NOT NULL DEFAULT 0, moderated_at INTEGER NOT NULL DEFAULT 0,
+    moderator INTEGER REFERENCES accounts(id)
+);
+CREATE TABLE IF NOT EXISTS post_likes(
+    post INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    account INTEGER NOT NULL REFERENCES accounts(id), PRIMARY KEY(post,account)
 );
 CREATE TABLE IF NOT EXISTS comments(
     id INTEGER PRIMARY KEY, post INTEGER NOT NULL REFERENCES posts(id),
     account INTEGER NOT NULL REFERENCES accounts(id), text TEXT NOT NULL, created INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS comments_post ON comments(post,id);
+CREATE INDEX IF NOT EXISTS posts_created ON posts(created);
 """
+BEIJING = timezone(timedelta(hours=8))
 COOKIE_NAME = "research_community"
 SESSION_AGE = 7 * 24 * 3600
 MAX_MAP_BYTES = 6_000_000
@@ -66,8 +76,11 @@ def shared_origin(value):
 
 def shared_request(origin, parts, body, token):
     route = "/".join(parts)
-    if route not in {"account", "profile", "feed", "code", "signin", "signout", "publish", "registration-stats"} and not (
-            len(parts) == 2 and parts[0] in {"comments", "map", "remove"} and re.fullmatch(r"[1-9][0-9]{0,17}", parts[1])):
+    allowed = {"account", "profile", "feed", "code", "signin", "signout", "publish",
+               "registration-stats", "admin/dashboard", "hosted-ticket"}
+    post_routes = {"comments", "map", "remove", "like", "solve", "moderate"}
+    if route not in allowed and not (
+            len(parts) == 2 and parts[0] in post_routes and re.fullmatch(r"[1-9][0-9]{0,17}", parts[1])):
         raise FileNotFoundError("社区页面不存在。")
     headers = {"Content-Type": "application/json"} if body is not None else {}
     if re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
@@ -133,11 +146,19 @@ class Community:
             acc_cols = {row["name"] for row in db.execute("PRAGMA table_info(accounts)")}
             if "affiliation" not in acc_cols:
                 db.execute("ALTER TABLE accounts ADD COLUMN affiliation TEXT NOT NULL DEFAULT ''")
+            for field in ("registered_at", "last_active"):
+                if field not in acc_cols:
+                    db.execute(f"ALTER TABLE accounts ADD COLUMN {field} INTEGER NOT NULL DEFAULT 0")
             post_cols = {row["name"] for row in db.execute("PRAGMA table_info(posts)")}
             if "kind" not in post_cols:
                 db.execute("ALTER TABLE posts ADD COLUMN kind TEXT NOT NULL DEFAULT 'map'")
             if "tags" not in post_cols:
                 db.execute("ALTER TABLE posts ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
+            for field in ("solved", "moderated_at"):
+                if field not in post_cols:
+                    db.execute(f"ALTER TABLE posts ADD COLUMN {field} INTEGER NOT NULL DEFAULT 0")
+            if "moderator" not in post_cols:
+                db.execute("ALTER TABLE posts ADD COLUMN moderator INTEGER REFERENCES accounts(id)")
 
     @contextmanager
     def connect(self):
@@ -150,6 +171,10 @@ class Community:
     @property
     def local_code(self):
         return not os.environ.get("RESEARCH_SMTP_HOST")
+
+    @staticmethod
+    def _touch(db, account_id):
+        db.execute("UPDATE accounts SET last_active=? WHERE id=?", (int(time.time()), account_id))
 
     def request_code(self, email):
         email = account_email(email)
@@ -212,12 +237,13 @@ class Community:
                     if row is None:
                         nickname = name or f"地理研究者 {secrets.token_hex(3)}"
                         account_id = db.execute(
-                            "INSERT INTO accounts(email,name,affiliation) VALUES(?,?,?)",
-                            (email, nickname, affiliation),
+                            "INSERT INTO accounts(email,name,affiliation,registered_at,last_active) VALUES(?,?,?,?,?)",
+                            (email, nickname, affiliation, now, now),
                         ).lastrowid
                         account = {"id": account_id, "name": nickname, "affiliation": affiliation}
                     else:
                         account = dict(row)
+                        self._touch(db, account["id"])
                         if affiliation and not account["affiliation"]:
                             db.execute("UPDATE accounts SET affiliation = ? WHERE id = ?", (affiliation, account["id"]))
                             account["affiliation"] = affiliation
@@ -237,7 +263,8 @@ class Community:
         name = text_field(name, "昵称", 30)
         affiliation = text_field(affiliation, "学校或单位", 60, optional=True)
         with self.connect() as db:
-            db.execute("UPDATE accounts SET name = ?, affiliation = ? WHERE id = ?", (name, affiliation, account["id"]))
+            db.execute("UPDATE accounts SET name=?, affiliation=?, last_active=? WHERE id=?",
+                       (name, affiliation, int(time.time()), account["id"]))
         return {**account, "name": name, "affiliation": affiliation}
 
     def is_admin(self, email, email_verified):
@@ -263,6 +290,68 @@ class Community:
         with self.connect() as db:
             return {"registered": db.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]}
 
+    def dashboard(self, token):
+        """Seven Beijing calendar days. Active means sign-in, community activity or a successful model call."""
+        if not self.account(token, required=True)["admin"]:
+            raise PermissionError("只有已验证的社区管理员可以查看用户面板。")
+        now = int(time.time())
+        today = datetime.fromtimestamp(now, BEIJING).replace(hour=0, minute=0, second=0, microsecond=0)
+        start = int((today - timedelta(days=6)).timestamp())
+        trend = [{"date": (today.date() - timedelta(days=i)).isoformat(), "new": 0, "posts": 0, "calls": 0}
+                 for i in range(6, -1, -1)]
+        with self.connect() as db:
+            db.execute("BEGIN")
+            users = [dict(row) for row in db.execute("""
+                WITH published AS (
+                    SELECT account, COUNT(*) AS total, MAX(created) AS latest
+                    FROM posts WHERE moderated_at=0 GROUP BY account
+                ), replies AS (
+                    SELECT c.account, COUNT(*) AS total, MAX(c.created) AS latest
+                    FROM comments c JOIN posts p ON p.id=c.post WHERE p.moderated_at=0 GROUP BY c.account
+                )
+                SELECT a.id, a.name, a.affiliation, a.registered_at,
+                       MAX(a.last_active, COALESCE(p.latest,0), COALESCE(c.latest,0)) AS last_active,
+                       COALESCE(p.total,0) AS posts, COALESCE(c.total,0) AS comments
+                FROM accounts a LEFT JOIN published p ON p.account=a.id LEFT JOIN replies c ON c.account=a.id
+            """)]
+            for day, count in db.execute("""
+                    SELECT (created-?)/86400, COUNT(*) FROM posts
+                    WHERE moderated_at=0 AND created BETWEEN ? AND ? GROUP BY 1""", (start, start, now)):
+                trend[day]["posts"] = count
+
+            usage = {}
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='official_usage'").fetchone():
+                usage = {row["account"]: row for row in db.execute("""
+                    SELECT account, COUNT(*) AS calls, COALESCE(SUM(tokens),0) AS tokens, MAX(created) AS latest
+                    FROM official_usage WHERE status='ok' GROUP BY account
+                """)}
+                for day, count in db.execute("""
+                        SELECT (created-?)/86400, COUNT(*) FROM official_usage
+                        WHERE status='ok' AND created BETWEEN ? AND ? GROUP BY 1""", (start, start, now)):
+                    trend[day]["calls"] = count
+
+        for user in users:
+            calls = usage.get(user["id"])
+            user["calls"] = calls["calls"] if calls else 0
+            user["tokens"] = calls["tokens"] if calls else 0
+            if calls:
+                user["last_active"] = max(user["last_active"], calls["latest"] or 0)
+            if start <= user["registered_at"] <= now:
+                trend[(user["registered_at"] - start) // 86400]["new"] += 1
+        users.sort(key=lambda user: (user["last_active"], user["id"]), reverse=True)
+        return {
+            "registered": len(users),
+            "active7": sum(start <= u["last_active"] <= now for u in users),
+            "new7": sum(day["new"] for day in trend),
+            "posts": sum(u["posts"] for u in users),
+            "comments": sum(u["comments"] for u in users),
+            "contributors": sum(u["posts"] + u["comments"] > 0 for u in users),
+            "official_calls": sum(row["calls"] for row in usage.values()),
+            "official_tokens": sum(row["tokens"] for row in usage.values()),
+            "trend": trend,
+            "users": users,
+        }
+
     def signout(self, token):
         if token:
             with self.connect() as db:
@@ -270,17 +359,56 @@ class Community:
 
     def feed(self, viewer):
         with self.connect() as db:
-            return [dict(row) for row in db.execute("""SELECT p.id,p.title,p.description,p.created,p.kind,p.tags,
+            rows = db.execute("""SELECT p.id,p.title,p.description,p.created,p.kind,p.tags,p.solved,
                          (length(p.image) > 0) AS has_image,
                          a.name AS author, a.affiliation AS author_affiliation,
-                         coalesce(p.account=?,0) AS mine,
+                         coalesce(p.account=:viewer,0) AS mine,
+                         (SELECT count(*) FROM post_likes l WHERE l.post=p.id) AS likes,
+                         EXISTS(SELECT 1 FROM post_likes l WHERE l.post=p.id AND l.account=:viewer) AS liked,
                          (SELECT count(*) FROM comments c WHERE c.post=p.id) AS comments
-                         FROM posts p JOIN accounts a ON a.id=p.account ORDER BY p.id DESC LIMIT 80""",
-                         (viewer["id"] if viewer else None,))]
+                         FROM posts p JOIN accounts a ON a.id=p.account
+                         WHERE p.moderated_at=0 ORDER BY p.id DESC LIMIT 80""",
+                         {"viewer": viewer["id"] if viewer else None})
+            return [{**row, "liked": bool(row["liked"]), "solved": bool(row["solved"])} for row in rows]
+
+    def post_action(self, account, identifier, action):
+        if not account:
+            raise PermissionError("请先登录社区账号。")
+        if action not in {"like", "solve", "moderate"}:
+            raise ValueError("社区操作无效。")
+        if action == "moderate" and not self.is_admin(account.get("email"), account.get("admin")):
+            raise PermissionError("只有已验证的社区管理员可以下架帖子。")
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            post = db.execute("SELECT account,kind,solved FROM posts WHERE id=? AND moderated_at=0",
+                              (identifier,)).fetchone()
+            if not post:
+                raise FileNotFoundError("帖子不存在或已下架。")
+            if action == "like":
+                pair = (identifier, account["id"])
+                liked = not db.execute("DELETE FROM post_likes WHERE post=? AND account=?", pair).rowcount
+                if liked:
+                    db.execute("INSERT INTO post_likes(post,account) VALUES(?,?)", pair)
+                count = db.execute("SELECT COUNT(*) FROM post_likes WHERE post=?", (identifier,)).fetchone()[0]
+                result = {"liked": liked, "likes": count}
+            elif action == "solve":
+                if post["account"] != account["id"]:
+                    raise PermissionError("只有作者可以标记解决或重新打开提问。")
+                if post["kind"] != "qa":
+                    raise ValueError("只有问答帖可以标记为已解决。")
+                solved = not post["solved"]
+                db.execute("UPDATE posts SET solved=? WHERE id=?", (solved, identifier))
+                result = {"solved": solved}
+            else:
+                db.execute("UPDATE posts SET moderated_at=?, moderator=? WHERE id=?",
+                           (int(time.time()), account["id"], identifier))
+                result = {"moderated": True}
+            self._touch(db, account["id"])
+            return {"ok": True, **result}
 
     def image(self, identifier):
         with self.connect() as db:
-            post = db.execute("SELECT image FROM posts WHERE id=?", (identifier,)).fetchone()
+            post = db.execute("SELECT image FROM posts WHERE id=? AND moderated_at=0", (identifier,)).fetchone()
         if post is None or not post["image"]:
             raise FileNotFoundError("地图图片不存在。")
         return post["image"]
@@ -288,12 +416,13 @@ class Community:
     def comments(self, identifier):
         with self.connect() as db:
             return [dict(row) for row in db.execute("""SELECT c.id,c.text,c.created,a.name AS author,a.affiliation AS author_affiliation
-                       FROM comments c JOIN accounts a ON a.id=c.account WHERE c.post=? ORDER BY c.id DESC LIMIT 100""",
+                       FROM comments c JOIN accounts a ON a.id=c.account JOIN posts p ON p.id=c.post
+                       WHERE c.post=? AND p.moderated_at=0 ORDER BY c.id DESC LIMIT 100""",
                        (identifier,))]
 
     def publish(self, account, title, description, image=b"", kind="map", tags=""):
         kind = str(kind or "map").strip()
-        if kind not in {"map", "qa", "discussion"}:
+        if kind not in {"map", "qa", "discussion", "contribution"}:
             raise ValueError("帖子分类无效。")
         title = text_field(title, "标题", 80)
         description = text_field(description, "内容", 4000, optional=(kind == "map"))
@@ -305,6 +434,7 @@ class Community:
         elif kind == "map":
             raise ValueError("分享地图作品需要附带地图预览 PNG。")
         with self.connect() as db:
+            self._touch(db, account["id"])
             return db.execute(
                 "INSERT INTO posts(account,title,description,image,created,kind,tags) VALUES(?,?,?,?,?,?,?)",
                 (account["id"], title, description, image or b"", int(time.time()), kind, clean_tags),
@@ -313,15 +443,18 @@ class Community:
     def comment(self, account, identifier, text):
         text = text_field(text, "评论", 500)
         with self.connect() as db:
-            if not db.execute("SELECT 1 FROM posts WHERE id=?", (identifier,)).fetchone():
-                raise FileNotFoundError("地图已不存在。")
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("SELECT 1 FROM posts WHERE id=? AND moderated_at=0", (identifier,)).fetchone():
+                raise FileNotFoundError("帖子不存在或已下架。")
             db.execute("INSERT INTO comments(post,account,text,created) VALUES(?,?,?,?)",
                        (identifier, account["id"], text, int(time.time())))
+            self._touch(db, account["id"])
 
     def remove(self, account, identifier):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             if not db.execute("SELECT 1 FROM posts WHERE id=? AND account=?", (identifier, account["id"])).fetchone():
-                raise FileNotFoundError("找不到你发布的这张地图。")
+                raise FileNotFoundError("找不到你发布的帖子。")
             db.execute("DELETE FROM comments WHERE post=?", (identifier,))
             db.execute("DELETE FROM posts WHERE id=?", (identifier,))
+            self._touch(db, account["id"])

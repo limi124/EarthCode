@@ -45,7 +45,7 @@ Get-Content outputs/demo/geo.json
 | QGIS | 启动与项目配置匹配的 [QGIS MCP 插件](https://github.com/nkarasiak/qgis-mcp)，默认端口 9876。客户端使用 uvx，版本定义在 `scripts/integrations.py`。 |
 | ArcGIS Pro | 选择已获许可的 ArcPy Python 与允许访问的目录。控制当前窗口另需兼容的本机插件。先在测试工程里验证连接。 |
 | 技能库 | 按对话启用技能，可导入经过检查的 SKILL.md 或 ZIP。从 GitHub 查找技能需本机安装 GitHub CLI，并用自己的账号登录。 |
-| 社区 | 默认使用本机数据库和本机显示的验证码。只在需要连接自己信任的社区服务时配置 `RESEARCH_COMMUNITY_URL`。 |
+| 社区 | 默认使用本机数据库和本机显示的验证码。共享社区、官方模型、QQ群和管理员配置见[自建指南](community.md)。 |
 
 脚本模式的 GIS 设置可以从 `integrations.example.json` 复制为 `integrations.local.json`，只启用需要的连接。工作台提供「GIS 连接」面板，发送 `/gis` 可检测本机配置。下载边界、路网和高程时请核对数据来源、时间、坐标系和适用范围。项目调用的数据源包括阿里云 DataV、OpenStreetMap、AWS Terrain Tiles 和 Earth Engine。数据许可和署名要求按各来源执行。
 
@@ -54,6 +54,9 @@ Get-Content outputs/demo/geo.json
 ~~~powershell
 & $py scripts/desktop.py --check-only --data-dir outputs/desktop-check
 & $py tests/check_local_workbench.py
+& $py tests/check_community_admin.py
+& $py tests/check_official_gateway.py
+& $py tests/check_shared_hub.py
 & $py tests/check_p0_downloads.py
 & $py tests/check_spatial_downloads.py
 & $py tests/accept_ssh_contract.py

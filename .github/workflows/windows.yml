@@ -1,0 +1,45 @@
+name: Windows checks
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+  pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  workbench:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+      PROJ_NETWORK: "OFF"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - name: Install pinned Windows dependencies
+        run: python -m pip install -r requirements-win-py311.lock.txt
+      - name: Check frontend and server
+        run: |
+          Get-ChildItem workbench/*.js | ForEach-Object {
+            node --check $_.FullName
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          python -m compileall -q scripts tests
+      - name: Run local GIS, community and relay tests
+        run: |
+          foreach ($test in 'check_local_workbench','check_spatial_downloads','check_p0_downloads','accept_ssh_contract','check_community_admin','check_official_gateway','check_shared_hub') {
+            python "tests/$test.py"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }

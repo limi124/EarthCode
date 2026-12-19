@@ -32,6 +32,7 @@ from workbench_geo import CMAPS, DATASETS, DEFAULT_MAP_CONFIG, MAX_BYTES, OSM_TA
 from workbench_skills import find_skills, github_package
 from workbench_community import COOKIE_NAME, MAX_HUB_BODY, MAX_MAP_BYTES, SESSION_AGE, Community, LoginRequired, shared_origin, shared_request
 from workbench_downloads import Downloads
+import workbench_hosted as hosted
 
 ASSETS = ROOT / "workbench"
 HEX = re.compile(r"[a-f0-9]{12}")
@@ -51,6 +52,8 @@ ADMIN_CATALOG = None
 ADMIN_LOCK = RLock()
 GEE_CHECK = {"state": "unchecked", "message": "未验证"}
 DEFAULTS = {
+    "model_mode": "personal",
+    "official_origin": "",
     "model": os.environ.get("RESEARCH_WORKBENCH_MODEL", ""),
     "gee_project": "",
     "style": "paper_clean",
@@ -327,8 +330,18 @@ def normalize_model(provider, value):
     return model
 
 
-def update_settings(data):
+def update_settings(data, community_origin=""):
     current = get_settings()
+    mode = data.get("model_mode", current["model_mode"])
+    if mode not in ("personal", "official"):
+        raise ValueError("请选择自带 API 或官方模型。")
+    origin = current["official_origin"] if mode == "official" else ""
+    if data.get("model_mode") == "official":
+        if not community_origin or data.get("official_origin") != community_origin:
+            raise ValueError("请先连接共享社区，核对官方模型服务地址后重新保存。")
+        origin = community_origin
+        # The personal profile stays on this computer, including its bound secret.
+        data = {k: data[k] for k in ("style", "gee_project") if k in data}
     provider = str(data.get("api_provider", current["api_provider"])).strip()
     if provider not in API_PROVIDERS:
         raise ValueError("不支持的模型服务商。")
@@ -350,6 +363,7 @@ def update_settings(data):
     if get_api_secret(current) and changed and not (new_key or data.get("clear_api_key")):
         raise ValueError("更换服务商或 API 地址时，请填写新 Key 或勾选清除旧 Key。")
     settings = {"model": model, "gee_project": project, "style": style,
+                "model_mode": mode, "official_origin": origin,
                 "api_provider": provider, "api_base_url": base_url}
     if new_key or data.get("clear_api_key") or changed:
         save_api_secret(new_key, settings)
@@ -360,6 +374,15 @@ def update_settings(data):
 
 
 def apply_custom_provider(config, settings):
+    if settings.get("model_mode") == "official":
+        config.setdefault("provider", {})["earthcode"] = {
+            "npm": "@ai-sdk/openai-compatible",
+            "name": "Earth Code 官方模型",
+            "options": {"baseURL": settings["official_origin"] + "/api/community/v1",
+                        "apiKey": "{env:EARTHCODE_TURN_TICKET}"},
+            "models": {hosted.MODEL_ID: {"name": "Earth Code 官方模型"}},
+        }
+        return
     if settings["api_provider"] not in {"siliconflow", "dashscope", "custom"}:
         return
     model_id = settings["model"].removeprefix("custom/")
@@ -373,6 +396,14 @@ def apply_custom_provider(config, settings):
 
 def inject_api_env(runtime, settings):
     runtime.pop("WORKBENCH_CUSTOM_API_KEY", None)
+    runtime.pop("EARTHCODE_HOSTED_KEY", None)
+    runtime.pop("EARTHCODE_TURN_TICKET", None)
+    if settings.get("model_mode") == "official":
+        for spec in API_PROVIDERS.values():
+            if spec["env"]:
+                runtime.pop(spec["env"], None)
+        runtime["EARTHCODE_TURN_TICKET"] = settings["_ticket"]
+        return
     variable = API_PROVIDERS[settings["api_provider"]]["env"]
     if variable:
         secret = get_api_secret(settings)
@@ -544,6 +575,8 @@ def parse_token_usage(log_path):
 
 def run_chat(identifier, prompt, settings):
     model = settings["model"]
+    scope = [settings["model_mode"], settings["api_provider"], model.partition("/")[0],
+             settings.get("official_origin") or settings.get("api_base_url") or ""]
     folder = thread_path(identifier)
     process = None
     reply = []
@@ -563,7 +596,7 @@ def run_chat(identifier, prompt, settings):
         runtime["EARTHCODE_GEE_PROJECT"] = settings["gee_project"]
         runtime["PYTHONPATH"] = str(ROOT / "scripts") + os.pathsep + runtime.get("PYTHONPATH", "")
         command = [opencode(), "run", "--pure", "--agent", "research", "--format", "json", "--dir", str(folder), "--model", model]
-        if thread.get("session") and thread.get("session_model") == model:
+        if thread.get("session") and thread.get("session_model") == model and thread.get("session_scope") == scope:
             command += ["--session", thread["session"]]
         briefing = (f"仅在当前对话目录工作，输入放在 inputs，结果放到 artifacts。绘图风格为 {STYLES[thread['style']]['label']}。"
                     "\n")
@@ -582,9 +615,7 @@ def run_chat(identifier, prompt, settings):
         if thread["layers"]:
             layers = [{"name": layer["name"], "file": f"inputs/{layer['file']}"} for layer in thread["layers"]]
             briefing += "当前对话可用图层：" + json.dumps(layers, ensure_ascii=False) + "\n"
-        if "--session" not in command and len(thread["messages"]) > 1:
-            prior = [{"role": row["role"], "text": row["text"][:1500]} for row in thread["messages"][:-1][-8:]]
-            briefing += "当前对话此前的消息：" + json.dumps(prior, ensure_ascii=False) + "\n\n"
+        # OpenCode owns model history. Never replay transcript text into a new provider or session.
         command.extend(["--", briefing + "\n用户消息：\n" + prompt])
         output = folder / ("turn-" + uuid4().hex[:12] + ".log")
         ACTIVE_LOGS[identifier] = output
@@ -622,7 +653,9 @@ def run_chat(identifier, prompt, settings):
                 if event.get("type") == "text":
                     reply.append(event.get("part", {}).get("text", ""))
                 if event.get("type") == "error":
-                    failed = "模型返回错误。请核对 OpenCode 账号与模型 ID。"
+                    failed = ("官方模型暂时无法响应，请检查登录状态、服务限额或切换到自带 API。"
+                              if settings.get("model_mode") == "official"
+                              else "模型返回错误。请核对 OpenCode 账号与模型 ID。")
             if (process and process.returncode) or not any(reply):
                 failed = failed or "OpenCode 未返回回答。请确认模型、授权和终端运行环境。"
     except subprocess.TimeoutExpired:
@@ -647,7 +680,7 @@ def run_chat(identifier, prompt, settings):
         with LOCK:
             def finish(thread):
                 if session and not failed and not was_cancelled:
-                    thread.update(session=session, session_model=model)
+                    thread.update(session=session, session_model=model, session_scope=scope)
                 msg = {"role": "assistant", "text": failed or "\n".join(reply), "error": bool(failed and not was_cancelled)}
                 if import_warnings:
                     msg["text"] += "\n\n" + "\n".join(import_warnings)
@@ -951,13 +984,64 @@ class Workbench(BaseHTTPRequestHandler):
     def json(self, payload, status=200, cookie=None):
         self.send(json.dumps(payload, ensure_ascii=False, allow_nan=False).encode(), "application/json; charset=utf-8", status, cookie)
 
-    def community(self, parts, post):
+    def session_name(self):
+        # Browsers share localhost cookies across ports. Bind remote sessions to the configured hub.
+        origin = self.server.community_origin
+        return COOKIE_NAME + "_" + sha256(origin.encode()).hexdigest()[:16] if origin else COOKIE_NAME
+
+    def session_token(self):
         try:
-            morsel = SimpleCookie(self.headers.get("Cookie", "")).get(COOKIE_NAME)
+            morsel = SimpleCookie(self.headers.get("Cookie", "")).get(self.session_name())
         except CookieError:
             morsel = None
-        token = morsel.value if morsel else ""
+        return morsel.value if morsel else ""
+
+    def turn_settings(self):
+        with LOCK:
+            settings = get_settings()
+        if settings["model_mode"] != "official":
+            return settings
+        # A ticket is short-lived. Avoid leaving it queued behind another long tool run.
+        with LOCK:
+            if RUNNING:
+                raise hosted.HostedError("请等待当前任务完成，再使用官方模型。", 409)
+        origin = self.server.community_origin
+        if not origin or origin != settings["official_origin"]:
+            raise ValueError("共享社区地址已变更或未配置，请在设置里重新确认模型来源。")
+        token = self.session_token()
+        if not hosted.TICKET.fullmatch(token):
+            raise LoginRequired("请先登录共享社区，再使用官方模型。")
+        body, _, status, _ = shared_request(origin, ["hosted-ticket"], b"{}", token)
+        result = json.loads(body)
+        if status == 401:
+            raise LoginRequired("请先登录共享社区，再使用官方模型。")
+        if status != 200:
+            raise hosted.HostedError(result.get("error", "官方模型暂时不可用。"), status)
+        ticket = result.get("ticket")
+        if not isinstance(ticket, str) or not hosted.TICKET.fullmatch(ticket) or result.get("model") != hosted.MODEL_ID:
+            raise ValueError("官方模型服务返回了无效凭据。")
+        return {**settings, "model": "earthcode/" + hosted.MODEL_ID, "_ticket": ticket}
+
+    def community(self, parts, post):
+        token = self.session_token()
         route = "/".join(parts)
+        gateway = getattr(self.server, "hosted_gateway", None)
+        if route in {"hosted-ticket", "v1/chat/completions"}:
+            if not post or not self.server.community_only:
+                raise FileNotFoundError("接口不存在。")
+            if not gateway:
+                return self.json({"error": "此社区尚未启用官方模型。"}, 503)
+            if route == "hosted-ticket":
+                self.community_body(256)
+                return self.json(gateway.ticket(token))
+            auth = self.headers.get("Authorization", "")
+            if not auth.startswith("Bearer ") or not hosted.TICKET.fullmatch(auth[7:]):
+                raise LoginRequired("请登录后使用官方模型。")
+            values = json.loads(self.community_body(hosted.MAX_BODY))
+            result = gateway.reply(auth[7:], values)
+            if values.get("stream"):
+                return self.send(hosted.events(result), "text/event-stream; charset=utf-8")
+            return self.json(result)
         if self.server.community_origin:
             raw = self.community_body(12_000) if post else None
             if post and route == "publish":
@@ -982,8 +1066,15 @@ class Workbench(BaseHTTPRequestHandler):
             return self.send(payload, mime, status, self.community_cookie(session) if session is not None else None)
         if not post:
             if route == "account":
-                return self.json({"account": COMMUNITY.account(token), "local_code": COMMUNITY.local_code,
+                group = os.environ.get("EARTHCODE_QQ_GROUP", "").strip()
+                account = COMMUNITY.account(token)
+                return self.json({"account": account, "local_code": COMMUNITY.local_code,
+                                  "official_quota": gateway.quota(account["id"]) if gateway and account else None,
+                                  "qq_group": group if re.fullmatch(r"[1-9][0-9]{4,11}", group) else "",
+                                  "official_available": bool(gateway and self.server.community_only),
                                   "shared": self.server.community_only})
+            if route == "admin/dashboard":
+                return self.json(COMMUNITY.dashboard(token))
             if route == "registration-stats":
                 try:
                     return self.json(COMMUNITY.registration_stats(token))
@@ -999,7 +1090,7 @@ class Workbench(BaseHTTPRequestHandler):
                     return self.json({"comments": COMMUNITY.comments(identifier)})
             raise FileNotFoundError("社区页面不存在。")
         if route not in {"code", "signin", "signout", "profile", "publish"} and not (
-                len(parts) == 2 and parts[0] in {"comments", "remove"} and parts[1].isdigit()):
+                len(parts) == 2 and parts[0] in {"comments", "remove", "like", "solve", "moderate"} and parts[1].isdigit()):
             raise FileNotFoundError("社区操作不存在。")
         data = json.loads(self.community_body(MAX_HUB_BODY if self.server.community_only and route == "publish" else 12_000))
         if route == "code":
@@ -1040,6 +1131,8 @@ class Workbench(BaseHTTPRequestHandler):
             return self.json({"id": ident}, 201)
         if len(parts) == 2 and parts[1].isdigit():
             identifier = int(parts[1])
+            if parts[0] in {"like", "solve", "moderate"}:
+                return self.json(COMMUNITY.post_action(account, identifier, parts[0]))
             if parts[0] == "comments":
                 COMMUNITY.comment(account, identifier, data["text"])
                 return self.json({"ok": True}, 201)
@@ -1057,7 +1150,7 @@ class Workbench(BaseHTTPRequestHandler):
 
     def community_cookie(self, token):
         transport = "; Secure" if self.server.public_origin.startswith("https://") else ""
-        return f"{COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_AGE if token else 0}{transport}"
+        return f"{self.session_name()}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_AGE if token else 0}{transport}"
 
     def body(self):
         count = int(self.headers.get("Content-Length", "0"))
@@ -1103,14 +1196,9 @@ class Workbench(BaseHTTPRequestHandler):
                     artifacts = thread_path(thread["id"]) / "artifacts"
                     thread["files"] = sorted(path.name for path in artifacts.iterdir() if path.is_file() and not path.is_symlink() and not path.name.startswith("."))
                 live_tools = {tid: parse_tool_trace(ACTIVE_LOGS.get(tid), limit=8) for tid in RUNNING}
-                viewer = None
-                try:
-                    morsel = SimpleCookie(self.headers.get("Cookie", "")).get(COOKIE_NAME)
-                    if morsel and not self.server.community_origin:
-                        viewer = COMMUNITY.account(morsel.value)
-                except CookieError:
-                    pass
+                viewer = None if self.server.community_origin else COMMUNITY.account(self.session_token())
                 return self.json({"threads": sorted(threads, key=lambda t:t["updated"], reverse=True), "skills": skill_catalog(),
+                                  "community_origin": self.server.community_origin,
                                   "settings": public_settings(), "account": viewer,
                                   "styles": STYLES, "cmaps": CMAPS, "default_map_config": DEFAULT_MAP_CONFIG,
                                   "downloads": DOWNLOADS.list() if DOWNLOADS else [], "running": sorted(RUNNING), "running_tools": live_tools,
@@ -1139,7 +1227,7 @@ class Workbench(BaseHTTPRequestHandler):
                 return
             if not post and len(parts) == 5 and parts[:2] == ["api", "preview"]:
                 return self.send(map_preview(*parts[2:]), "image/png")
-            if not post and len(parts) == 1 and parts[0] in {"", "app.css", "app.js", "community.js", "p0.js"}:
+            if not post and len(parts) == 1 and parts[0] in {"", "app.css", "app.js", "community.css", "community.js", "p0.js"}:
                 file = ASSETS / (parts[0] or "index.html")
                 return self.send(file.read_bytes(), (mimetypes.guess_type(file)[0] or "text/plain") + "; charset=utf-8")
             if post:
@@ -1149,6 +1237,10 @@ class Workbench(BaseHTTPRequestHandler):
             self.json({"error": str(error)}, 404)
         except LoginRequired as error:
             self.json({"error": str(error)}, 401)
+        except PermissionError:
+            self.json({"error": "没有权限执行此操作。"}, 403)
+        except hosted.HostedError as error:
+            self.json({"error": str(error)}, error.status)
         except (KeyError, ValueError, StopIteration, BadZipFile) as error:
             self.json({"error": str(error) or "请求缺少必要字段。"}, 400)
         except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
@@ -1185,8 +1277,18 @@ class Workbench(BaseHTTPRequestHandler):
                 save(DATA / "gis.json", {**gis_overrides(), name: settings})
             return self.json(gis_settings()[name])
         if parts == ["api", "settings"]:
+            if data.get("model_mode") == "official":
+                origin = self.server.community_origin
+                if not origin or data.get("official_origin") != origin:
+                    raise ValueError("请先连接共享社区并确认服务地址。")
+                body, _, status, _ = shared_request(origin, ["account"], None, self.session_token())
+                info = json.loads(body)
+                if status != 200 or not info.get("account"):
+                    raise LoginRequired("请先登录共享社区，再使用官方模型。")
+                if not info.get("shared") or not info.get("official_available"):
+                    raise ValueError("此社区尚未启用官方模型。")
             with LOCK:
-                settings = update_settings(data)
+                settings = update_settings(data, self.server.community_origin)
             return self.json(settings)
         if parts == ["api", "gee", "check"]:
             try:
@@ -1213,7 +1315,7 @@ class Workbench(BaseHTTPRequestHandler):
                 key = install_skill(unquote(self.headers.get("X-Filename", "SKILL.md")), raw)
             return self.json({"name": key})
         if parts == ["api", "skills", "search"]:
-            settings = get_settings()
+            settings = self.turn_settings()
             config, runtime = {}, os.environ.copy()
             if settings["model"]:
                 apply_custom_provider(config, settings)
@@ -1266,13 +1368,15 @@ class Workbench(BaseHTTPRequestHandler):
             if not 1 <= len(prompt) <= 16000:
                 raise ValueError("请填写任务描述，最多 16000 字。")
             automatic = gis_command(prompt)
+            settings = None if automatic else self.turn_settings()
             with LOCK:
                 if identifier in RUNNING:
                     return self.json({"error": "这条对话正在运行。"}, 409)
+                if settings and settings.get("model_mode") == "official" and RUNNING:
+                    return self.json({"error": "请等待当前任务完成，再使用官方模型。"}, 409)
                 if automatic:
                     worker, args = run_gis_chat, (identifier, automatic)
                 else:
-                    settings = get_settings()
                     if not settings["model"]:
                         raise ValueError("请先在设置里填写模型 ID。自动配置 GIS 可以直接发送 /gis。")
                     worker, args = run_chat, (identifier, prompt, settings)
@@ -1324,25 +1428,57 @@ class Workbench(BaseHTTPRequestHandler):
         raise FileNotFoundError("操作不存在。")
 
 
+def configure_hub(path):
+    """Read only explicitly supported server settings. Process environment takes precedence."""
+    config = load(path)
+    allowed = {
+        "RESEARCH_COMMUNITY_PUBLIC_ORIGIN", "RESEARCH_COMMUNITY_ADMIN_EMAIL", "EARTHCODE_QQ_GROUP",
+        "RESEARCH_SMTP_HOST", "RESEARCH_SMTP_PORT", "RESEARCH_SMTP_FROM",
+        "RESEARCH_SMTP_USER", "RESEARCH_SMTP_PASSWORD",
+        "EARTHCODE_HOSTED_UPSTREAM", "EARTHCODE_HOSTED_MODEL", "EARTHCODE_HOSTED_KEY",
+        "EARTHCODE_HOSTED_DAILY_LIMIT", "EARTHCODE_HOSTED_SITE_DAILY_LIMIT",
+        "EARTHCODE_HOSTED_PER_MINUTE", "EARTHCODE_HOSTED_MAX_CONCURRENT",
+        "EARTHCODE_HOSTED_MAX_OUTPUT_TOKENS",
+    }
+    if not isinstance(config, dict) or set(config) - allowed:
+        raise ValueError("社区配置字段不匹配，请对照 community.example.json。")
+    for key, value in config.items():
+        if type(value) not in (int, str) or "\x00" in str(value):
+            raise ValueError(f"{key} 的配置值无效。")
+        if value != "":
+            os.environ.setdefault(key, str(value))
+
+
 def main():
     global DATA, COMMUNITY, DOWNLOADS, LOCAL_URL
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--data-dir", type=Path, default=ROOT / ".workbench")
+    parser.add_argument("--data-dir", type=Path)
     parser.add_argument("--community-only", action="store_true", help="仅启动共享社区 API")
+    parser.add_argument("--community-config", type=Path, help="服务端专用 JSON，字段见 community.example.json")
     args = parser.parse_args()
-    DATA = args.data_dir.resolve()
+    if args.community_config:
+        if not args.community_only:
+            parser.error("--community-config 仅用于独立社区服务，请勿给桌面端配置服务器密钥。")
+        try:
+            configure_hub(args.community_config)
+        except (OSError, ValueError) as exc:
+            parser.error(f"读取社区配置失败：{exc}")
+    DATA = (args.data_dir or ROOT / (".community" if args.community_only else ".workbench")).resolve()
     remote = os.environ.get("RESEARCH_COMMUNITY_URL", "").strip()
     public = os.environ.get("RESEARCH_COMMUNITY_PUBLIC_ORIGIN", "").strip() if args.community_only else ""
-    if args.community_only and not os.environ.get("RESEARCH_SMTP_HOST"):
-        parser.error("共享社区服务需要配置 SMTP，才能使用真实邮箱验证码。")
+    if args.community_only and not all(os.environ.get(k, "").strip() for k in ("RESEARCH_SMTP_HOST", "RESEARCH_SMTP_FROM")):
+        parser.error("共享社区服务需要配置 RESEARCH_SMTP_HOST 和 RESEARCH_SMTP_FROM。")
     if remote and args.community_only:
         parser.error("共享社区服务不能同时代理至另一个社区。")
     if remote:
         remote = shared_origin(remote)
     if public:
         public = shared_origin(public)
-    (DATA / "threads").mkdir(parents=True, exist_ok=True)
+    if args.community_only:
+        DATA.mkdir(parents=True, exist_ok=True)
+    else:
+        (DATA / "threads").mkdir(parents=True, exist_ok=True)
     COMMUNITY = Community(DATA)
     # The community sends mail in this process. Agent and GIS subprocesses do not need this credential.
     os.environ.pop("RESEARCH_SMTP_PASSWORD", None)
@@ -1351,8 +1487,13 @@ def main():
         new_thread(demo=True)
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Workbench)
     server.community_only, server.community_origin, server.public_origin = args.community_only, remote, public
+    enabled = any(os.environ.get("EARTHCODE_HOSTED_" + name) for name in ("UPSTREAM", "KEY", "MODEL"))
+    server.hosted_gateway = hosted.HostedGateway(COMMUNITY) if args.community_only and enabled else None
+    os.environ.pop("EARTHCODE_HOSTED_KEY", None)
+    os.environ.pop("EARTHCODE_TURN_TICKET", None)
     LOCAL_URL = f"http://127.0.0.1:{server.server_port}"
-    DOWNLOADS = Downloads(DATA / "downloads", complete_download)
+    if not args.community_only:
+        DOWNLOADS = Downloads(DATA / "downloads", complete_download)
     print(LOCAL_URL, flush=True)
     server.serve_forever()
 

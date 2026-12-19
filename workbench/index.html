@@ -6,6 +6,7 @@
   <title>Earth Code</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5.5' fill='%23ffffff'/%3E%3Cpath fill='%23111318' d='M6.6 3H19.6V6.2H8L6.4 7.8V16.2L8 17.8H19.6L16.8 21H5.8L3.2 18.4V6.4Z'/%3E%3Cpath fill='%231d4ed8' d='M9 8.5H17.8V11.2H12V12.8H17.8V15.5H9Z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/community.css">
   <script src="/p0.js" defer></script>
   <script src="/app.js" defer></script>
   <script src="/community.js" defer></script>
@@ -76,14 +77,14 @@
     </footer>
   </aside>
 
-  <main class="workspace" data-ui>
+  <main class="workspace">
     <!-- Workspace View -->
     <div class="view-shell" id="view-workspace">
       <header class="topbar">
         <div class="topbar-title">
           <button class="mobile-menu icon-button" id="mobile-menu" type="button" aria-label="打开导航" data-icon="menu"></button>
           <button class="icon-button sidebar-toggle" id="toggle-sidebar" type="button" aria-label="展开或收起左侧栏" title="展开或收起左侧栏 (Ctrl+B)" data-icon="sidebarLeft"></button>
-          <span class="thread-title-text" id="thread-title">工作台</span>
+          <span class="thread-title-text" id="thread-title" role="heading" aria-level="1">工作台</span>
           <button id="rename" type="button" class="icon-button" aria-label="重命名对话" title="重命名对话" data-icon="edit"></button>
         </div>
         <div class="topbar-actions">
@@ -121,7 +122,7 @@
           <div class="map-stage-section">
             <div class="panel-head">
               <div class="panel-head-left">
-                <h1>地图画布</h1>
+                <h2>地图画布</h2>
                 <span class="badge" id="source-badge" hidden></span>
               </div>
               <div class="panel-head-actions">
@@ -196,32 +197,54 @@
           <button class="mobile-menu icon-button" id="community-mobile-menu" type="button" aria-label="打开导航" data-icon="menu"></button>
           <button class="icon-button sidebar-toggle" id="community-toggle-sidebar" type="button" aria-label="展开或收起左侧栏" title="展开或收起左侧栏 (Ctrl+B)" data-icon="sidebarLeft"></button>
           <span class="thread-title-text">地理社区</span>
-          <span class="badge" id="community-scope-badge">本机社区</span>
+          <span class="badge" id="community-scope-badge">连接中</span>
         </div>
         <div class="topbar-actions">
           <button type="button" id="community-account" class="pill-btn">注册 / 登录</button>
-          <button type="button" id="community-new-post" class="quiet bordered"><span data-icon="edit"></span><span>发帖答疑</span></button>
+          <button type="button" id="community-new-post" class="quiet bordered"><span data-icon="edit"></span><span>发布帖子</span></button>
           <button type="button" id="community-publish" class="primary"><span data-icon="share"></span><span>分享当前地图</span></button>
         </div>
       </header>
       <div class="community-body">
         <div class="community-intro">
           <div>
-            <h1>地理科研社区 · 作品分享与技术答疑</h1>
-            <p class="subtle">分享空间制图成果、交流 GIS / 遥感 / 论文出图问题，支持高校与科研单位身份展示。</p>
+            <h1>地图作品与研究交流</h1>
+            <p class="subtle" id="community-scope">正在确认社区范围…</p>
           </div>
-          <button type="button" class="quiet" id="community-refresh"><span data-icon="refresh"></span><span>刷新</span></button>
+          <div class="hub-tools">
+            <button type="button" class="quiet bordered" id="community-admin" hidden><span data-icon="network"></span>用户统计</button>
+            <button type="button" class="quiet" id="community-refresh"><span data-icon="refresh"></span>刷新</button>
+          </div>
         </div>
+        <aside class="hub-links" aria-label="参与 Earth Code">
+          <section>
+            <h2><span data-icon="chat"></span>QQ 交流群</h2>
+            <div class="hub-tools">
+              <span id="community-qq" class="hint">正在读取…</span>
+              <button class="quiet small" id="community-qq-copy" type="button" hidden><span data-icon="copy"></span>复制群号</button>
+            </div>
+          </section>
+          <section>
+            <h2><span data-icon="network"></span>参与 Earth Code 共建</h2>
+            <div class="hub-tools">
+              <a href="https://github.com/limi124/EarthCode" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
+              <a href="https://github.com/limi124/EarthCode/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">贡献指南</a>
+              <a href="https://github.com/limi124/EarthCode/issues" target="_blank" rel="noopener noreferrer">反馈问题</a>
+            </div>
+          </section>
+          <button type="button" class="quiet bordered" id="community-contribute"><span data-icon="plus"></span>发起共建招募</button>
+        </aside>
         <div class="community-controls">
-          <div class="community-tabs" role="tablist" id="community-tabs">
-            <button type="button" class="community-tab active" role="tab" aria-selected="true" data-kind="all"><span>全部</span><span class="tab-count" id="count-all">0</span></button>
-            <button type="button" class="community-tab" role="tab" aria-selected="false" data-kind="map"><span>作品分享</span><span class="tab-count" id="count-map">0</span></button>
-            <button type="button" class="community-tab" role="tab" aria-selected="false" data-kind="qa"><span>发帖答疑</span><span class="tab-count" id="count-qa">0</span></button>
-            <button type="button" class="community-tab" role="tab" aria-selected="false" data-kind="discussion"><span>经验交流</span><span class="tab-count" id="count-discussion">0</span></button>
+          <div class="community-tabs" role="group" aria-label="按分类筛选帖子" id="community-tabs">
+            <button type="button" class="community-tab active" aria-pressed="true" data-kind="all"><span>全部</span><span class="tab-count" id="count-all">0</span></button>
+            <button type="button" class="community-tab" aria-pressed="false" data-kind="map"><span>作品分享</span><span class="tab-count" id="count-map">0</span></button>
+            <button type="button" class="community-tab" aria-pressed="false" data-kind="qa"><span>发帖答疑</span><span class="tab-count" id="count-qa">0</span></button>
+            <button type="button" class="community-tab" aria-pressed="false" data-kind="discussion"><span>经验交流</span><span class="tab-count" id="count-discussion">0</span></button>
+            <button type="button" class="community-tab" aria-pressed="false" data-kind="contribution"><span>共建招募</span><span class="tab-count" id="count-contribution">0</span></button>
           </div>
           <div class="gh-search-wrap community-search">
             <span data-icon="search"></span>
-            <input type="search" id="community-search" class="gh-search-input" placeholder="搜索标题、内容、标签或学校/单位…">
+            <input type="search" id="community-search" class="gh-search-input" aria-label="搜索社区帖子" placeholder="搜索标题、作者、标签或单位">
           </div>
         </div>
         <div class="community-feed" id="community-feed"></div>

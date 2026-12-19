@@ -1216,7 +1216,7 @@ h1, h2, h3, p {
   align-items: center;
   gap: 8px;
 }
-.panel-head h1 {
+.panel-head h2 {
   font-size: 13.5px;
   font-weight: 650;
   letter-spacing: -0.01em;
@@ -1871,7 +1871,7 @@ dialog > header {
   padding: 15px 20px;
   border-bottom: 1px solid var(--line);
 }
-dialog > header h2 {
+dialog > header #dialog-title {
   font-size: 15.5px;
   font-weight: 650;
   letter-spacing: -0.015em;
@@ -1885,6 +1885,57 @@ dialog form {
   display: grid;
   gap: 13px;
 }
+#settings-form fieldset {
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+#settings-form .model-modes legend {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.model-modes > div {
+  display: flex;
+  padding: 3px;
+  gap: 4px;
+  background: var(--bg-subtle);
+  border-radius: 8px;
+}
+.model-modes label { flex: 1; cursor: pointer; position: relative; }
+.model-modes input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.model-modes span {
+  display: block;
+  padding: 8px 0;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--ink-secondary);
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+.model-modes input:checked + span {
+  color: var(--accent);
+  border-color: var(--line);
+  background: var(--bg-canvas);
+}
+.model-modes input:focus-visible + span { outline: 2px solid var(--accent); }
+#personal-fields, #official-fields { display: grid; gap: 12px; }
+#settings-form .model-service {
+  display: grid;
+  justify-items: start;
+  gap: 7px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.model-service strong { color: var(--ink-primary); }
+#official-quota { color: var(--accent); font-variant-numeric: tabular-nums; }
 .form-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2607,10 +2658,11 @@ dialog.lightbox:not([open]) {
     transform: translateX(-100%);
     transition: transform var(--t-med);
     z-index: 20;
-    box-shadow: var(--shadow-lg);
+    box-shadow: none;
   }
   .sidebar.open {
     transform: translateX(0);
+    box-shadow: var(--shadow-lg);
   }
   .panes, .panes.map-collapsed {
     display: flex;

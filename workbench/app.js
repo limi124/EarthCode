@@ -324,9 +324,10 @@ function show(scroll) {
 
   if ($('study-label')) $('study-label').textContent = thread.study_area ? `研究区 · ${thread.study_area.name}` : '设置研究区';
   $('thread-title').textContent = thread.title;
-  const isReady = Boolean(state.settings.model);
-  $('model-label').textContent = state.settings.model || '配置模型';
-  $('model-label').title = state.settings.model || '配置模型';
+  const official = state.settings.model_mode === 'official';
+  const isReady = official ? Boolean(state.community_origin && state.settings.official_origin === state.community_origin) : Boolean(state.settings.model);
+  $('model-label').textContent = official ? (isReady ? '官方模型' : '请确认服务地址') : state.settings.model || '配置模型';
+  $('model-label').title = official ? '官方模型 · ' + (state.community_origin || '未连接共享社区') : state.settings.model || '配置模型';
   $('model-dot').classList.toggle('ready', isReady);
   $('model-indicator').classList.toggle('ready', isReady);
   $('skills-count').textContent = `技能 · ${(thread.skills || []).length}`;
@@ -760,13 +761,31 @@ async function saveSettings(values) {
   await refresh();
 }
 
-function openSettings() {
+function openSettings(initialMode) {
   const s = state.settings;
   const savedProvider = s.api_provider || 'opencode';
   const savedUrl = savedProvider === 'custom' ? s.api_base_url || '' : '';
 
   openDialog('Earth Code 设置', `
   <form id="settings-form">
+    <fieldset class="model-modes">
+      <legend>模型来源</legend>
+      <div>
+        <label><input type="radio" name="model_mode" value="personal"><span>自带 API</span></label>
+        <label><input type="radio" name="model_mode" value="official"><span>官方模型</span></label>
+      </div>
+    </fieldset>
+    <section id="official-fields" hidden>
+      <div class="model-service">
+        <strong>Earth Code 官方模型</strong>
+        <span id="official-status" role="status"></span>
+        <span id="official-quota" hidden></span>
+        <button type="button" class="quiet bordered" id="official-login" hidden>登录共享社区</button>
+      </div>
+      <p class="hint" id="official-privacy" hidden>使用此模式时，服务端和模型供应商会收到本次任务的提示词、对话上下文和相关工具结果。社区统计调用次数与 Token 用量。一次任务可能发起多次调用，受服务端配额限制。</p>
+      <p class="hint">自带 API 的配置保留在本机。两种模式均需本机安装 OpenCode。</p>
+    </section>
+    <fieldset id="personal-fields">
     <label class="field"><span>模型服务商</span><select name="api_provider">
       <option value="opencode">OpenCode（使用已有登录）</option>
       <option value="openrouter">OpenRouter</option><option value="deepseek">DeepSeek</option>
@@ -788,6 +807,7 @@ function openSettings() {
     <label class="hint" id="clear-key-field" hidden><input name="clear_api_key" type="checkbox"> 清除已保存的密钥</label>
     <p class="hint" id="key-help" hidden>在这里填写的密钥将以明文保存在本机数据目录的 <code>secrets.json</code> 中。请勿分享此文件。</p>
     <p class="hint" id="provider-warning" role="status" hidden></p>
+    </fieldset>
     <label class="field"><span>新对话默认出图风格</span><select name="style"></select></label>
     <p class="hint" id="form-status" role="alert"></p>
     <div class="form-actions">
@@ -799,6 +819,53 @@ function openSettings() {
   <p class="hint settings-about">Earth Code v${escapeHTML(state.app.version)} · 开发者：抖音 · 地理小白</p>`);
 
   const form = $('settings-form');
+  const mode = form.elements.model_mode;
+  const submit = form.querySelector('[type=submit]');
+  const login = $('official-login');
+  mode.value = initialMode || s.model_mode || 'personal';
+  let selection = 0;
+  async function showMode() {
+    const seq = ++selection;
+    const official = mode.value === 'official';
+    const status = $('official-status');
+    const quota = $('official-quota');
+    quota.hidden = true;
+    const origin = state.community_origin;
+    $('personal-fields').hidden = $('personal-fields').disabled = official;
+    $('official-fields').hidden = !official;
+    $('official-privacy').hidden = !origin;
+    login.hidden = true;
+    submit.disabled = official;
+    setStatus('');
+    if (!official) return;
+    if (!origin) {
+      status.textContent = '未连接共享社区。请在启动前设置 RESEARCH_COMMUNITY_URL，或切回自带 API。';
+      return;
+    }
+    status.textContent = '正在连接 ' + origin;
+    try {
+      const info = await api('community/account');
+      if (selection !== seq || !form.isConnected) return;
+      if (!info.shared || !info.official_available) {
+        status.textContent = origin + ' 尚未启用官方模型，请使用自带 API。';
+      } else if (!info.account) {
+        status.textContent = origin + ' · 登录后即可使用，无需填写 API Key。';
+        login.hidden = false;
+      } else {
+        status.textContent = origin + ' · 已登录为 ' + info.account.name;
+        const q = info.official_quota;
+        if (q) {
+          quota.textContent = `今日已用 ${q.used} / ${q.limit} 次，当前可用 ${q.available} 次。北京时间零点重置，转发失败也计次。`;
+          quota.hidden = false;
+        }
+        submit.disabled = false;
+      }
+    } catch (e) {
+      if (selection === seq) status.textContent = '暂时无法连接 ' + origin + '。' + e.message;
+    }
+  }
+  login.onclick = () => openAccount(() => openSettings('official'));
+  form.querySelectorAll('[name=model_mode]').forEach(radio => { radio.onchange = showMode; });
   const { api_provider: provider, api_base_url: url, api_key: key, clear_api_key: clear, model } = form.elements;
   provider.value = savedProvider;
   options(form.elements.style, Object.entries(state.styles).map(([k, v]) => [k, v.label]), s.style);
@@ -849,13 +916,24 @@ function openSettings() {
   };
   key.oninput = () => setStatus('');
   selectProvider();
+  showMode();
 
   bindForm(async data => {
+    if (mode.value === 'official') {
+      if (data.get('model_mode') !== 'official' || !state.community_origin) throw Error('请先连接共享社区。');
+      await api('settings', { model_mode: 'official', official_origin: state.community_origin, style: data.get('style') });
+      key.value = '';
+      if (form.isConnected) $('dialog').close();
+      await refresh();
+      notice('已切换到官方模型。');
+      return;
+    }
     const newKey = (data.get('api_key') || '').trim();
     if (s.api_key_set && changedService() && !newKey && !clear.checked) {
       throw Error($('provider-warning').textContent);
     }
     await api('settings', {
+      model_mode: 'personal',
       api_provider: provider.value, model: model.value.trim(),
       api_base_url: url.value.trim(), api_key: newKey, clear_api_key: clear.checked,
       style: data.get('style') || s.style,
@@ -1553,6 +1631,7 @@ async function retryThread(threadId, btn) {
     await refresh(true);
   } catch (e) {
     notice(e.message, true);
+    if (e.message.startsWith('请先登录共享社区')) openAccount();
     if (btn) btn.disabled = false;
   }
 }
@@ -1575,7 +1654,8 @@ $('composer').onsubmit = async event => {
   } catch (e) {
     notice(e.message, true);
     $('send').disabled = false;
-    if (!state.settings.model && e.message.startsWith('请先在设置里填写')) openSettings();
+    if (e.message.startsWith('请先登录共享社区')) openAccount();
+    else if (e.message.startsWith('请先在设置里填写') || e.message.startsWith('共享社区地址')) openSettings();
   }
 };
 

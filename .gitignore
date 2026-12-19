@@ -1,5 +1,7 @@
 # Local sessions, datasets, results and configuration
 /.workbench/
+/.community/
+*.env
 /.rsi/
 /outputs/
 /data/
