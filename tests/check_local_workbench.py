@@ -116,7 +116,8 @@ def main():
         with patch.dict(os.environ, env, clear=True):
             import workbench as wb
 
-            wb.DATA = Path(tmp)
+            # Match main(): Windows TEMP can contain an 8.3 alias such as RUNNER~1.
+            wb.DATA = Path(tmp).resolve()
             wb.COMMUNITY = wb.Community(wb.DATA)
             wb.new_thread(demo=True)
             wb.DOWNLOADS = wb.Downloads(wb.DATA / "downloads", wb.complete_download)

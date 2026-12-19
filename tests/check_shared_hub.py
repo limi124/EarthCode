@@ -221,7 +221,7 @@ def main():
         with patch.dict(os.environ, env, clear=True):
             import workbench as wb
 
-            wb.DATA = Path(tmp)
+            wb.DATA = Path(tmp).resolve()
             wb.COMMUNITY = wb.Community(wb.DATA)
             with ThreadingHTTPServer(loopback, wb.Workbench) as hub, ThreadingHTTPServer(loopback, wb.Workbench) as desktop:
                 hub.community_only = True

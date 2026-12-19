@@ -7,7 +7,7 @@ import workbench as w
 from workbench_downloads import Downloads
 from workbench_community import Community
 with TemporaryDirectory() as temp:
-    w.DATA=Path(temp); (w.DATA/'threads').mkdir(); w.COMMUNITY=Community(w.DATA)
+    w.DATA=Path(temp).resolve(); (w.DATA/'threads').mkdir(); w.COMMUNITY=Community(w.DATA)
     w.DOWNLOADS=Downloads(w.DATA/'downloads',w.complete_download)
     server=w.ThreadingHTTPServer(('127.0.0.1',0),w.Workbench)
     server.community_only=False;server.community_origin='';server.public_origin=''

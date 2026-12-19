@@ -46,7 +46,7 @@ class Image:
 def main():
     previous = getattr(wb, 'DATA', None)
     with TemporaryDirectory() as temporary:
-        root = Path(temporary)
+        root = Path(temporary).resolve()
         try:
             wb.DATA = root
             thread = wb.new_thread()

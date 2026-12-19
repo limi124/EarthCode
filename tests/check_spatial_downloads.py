@@ -16,7 +16,7 @@ def main():
     previous_data, previous_cwd = getattr(wb, "DATA", None), Path.cwd()
     with TemporaryDirectory() as temporary:
         try:
-            wb.DATA = Path(temporary)
+            wb.DATA = Path(temporary).resolve()
             thread = wb.new_thread()
             folder = wb.thread_path(thread['id'])
             artifacts = folder / 'artifacts'
