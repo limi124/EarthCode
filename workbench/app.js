@@ -1,6 +1,7 @@
 'use strict';
 
 const icons = {
+  book: 'M10 5Q6.5 2 2 4v12q4.5-2 8 1 3.5-3 8-1V4q-4.5-2-8 1v12',
   mark: 'M3 16.5 8 6.5l3.5 6 2.5-4 4 8H3m4-4.5h4.5m2 2H17',
   plus: 'M10 4.5v11M4.5 10h11',
   compass: 'M10 17.5a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15zm-2.8-4.7 1.3-4.3 4.3-1.3-1.3 4.3-4.3 1.3z',
@@ -86,6 +87,10 @@ function setSidebarOpen(open) {
 
 function setView(view) {
   currentView = view;
+  displayView(view);
+}
+
+function displayView(view) {
   const isWorkspace = view === 'workspace';
   $('view-workspace').hidden = !isWorkspace;
   $('view-community').hidden = isWorkspace;
@@ -1365,6 +1370,7 @@ const toggleSidebar = () => setSidebarCollapsed(!document.body.classList.contain
 $('toggle-sidebar').onclick = toggleSidebar;
 $('community-toggle-sidebar').onclick = toggleSidebar;
 document.addEventListener('keydown', event => {
+  if (document.querySelector('dialog[open]')) return;
   if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'b') {
     event.preventDefault();
     toggleSidebar();
@@ -1659,4 +1665,8 @@ $('composer').onsubmit = async event => {
   }
 };
 
-refresh(true).catch(e => notice(e.message, true));
+const startTour = setupTour();
+refresh(true).then(() => {
+  $('open-guide').disabled = false;
+  if (state?.app?.onboarding_seen === false) startTour();
+}).catch(e => notice(e.message, true));

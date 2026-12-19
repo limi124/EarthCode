@@ -21,7 +21,9 @@ $py = (Resolve-Path .\.venv\Scripts\python.exe).Path
 & $py scripts/desktop.py
 ~~~
 
-The interface is in Chinese. Select **合成地形 DEM** (synthetic terrain), choose **地形图集** (terrain atlas) and click **导出** (export). The sample terrain is for practice only.
+The interface is in Chinese. The [eight-step tour](onboarding.png) opens on first use. Use the arrow keys to navigate or Esc to skip. Open **使用教程** at the top of the sidebar to replay it or browse the local instructions.
+
+Select **合成地形 DEM** (synthetic terrain), choose **地形图集** (terrain atlas) and click **导出** (export). The sample terrain is for practice only.
 
 ## Working with your data
 

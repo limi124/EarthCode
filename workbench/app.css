@@ -1199,6 +1199,7 @@ h1, h2, h3, p {
 }
 
 .map-stage-section {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1348,6 +1349,12 @@ h1, h2, h3, p {
   display: flex;
   align-items: flex-end;
   gap: 8px;
+}
+@container (max-width: 364px) {
+  .map-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
 }
 
 .field {
@@ -2635,6 +2642,7 @@ dialog.lightbox:not([open]) {
   }
   .view-shell {
     min-height: 100dvh;
+    grid-template-columns: minmax(0, 1fr);
   }
   .topbar {
     position: sticky;
@@ -2642,6 +2650,9 @@ dialog.lightbox:not([open]) {
     z-index: 10;
     padding: 0 12px;
   }
+  #view-workspace .topbar-actions { max-width: 54%; }
+  #view-workspace .pill-btn.model { min-width: 0; }
+  #view-workspace .topbar-title { flex: 1; }
   .mobile-menu {
     display: inline-grid;
   }
@@ -2689,6 +2700,12 @@ dialog.lightbox:not([open]) {
     flex-direction: column;
     align-items: flex-start;
   }
+}
+
+@media (max-height: 660px) {
+  .sidebar { overflow-y: auto; }
+  .sidebar > * { flex-shrink: 0; }
+  .sidebar .threads { min-height: 88px; }
 }
 
 /* Study area and persistent downloads use the existing form styles. */

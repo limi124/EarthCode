@@ -7,7 +7,9 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5.5' fill='%23ffffff'/%3E%3Cpath fill='%23111318' d='M6.6 3H19.6V6.2H8L6.4 7.8V16.2L8 17.8H19.6L16.8 21H5.8L3.2 18.4V6.4Z'/%3E%3Cpath fill='%231d4ed8' d='M9 8.5H17.8V11.2H12V12.8H17.8V15.5H9Z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/community.css">
+  <link rel="stylesheet" href="/tour.css">
   <script src="/p0.js" defer></script>
+  <script src="/tour.js" defer></script>
   <script src="/app.js" defer></script>
   <script src="/community.js" defer></script>
 </head>
@@ -25,6 +27,9 @@
       <div class="brand-copy">
         <span class="brand-name">Earth Code</span>
       </div>
+      <button id="open-guide" class="quiet small" type="button" aria-haspopup="dialog" disabled>
+        <span data-icon="book"></span>使用教程
+      </button>
     </header>
 
     <button class="new-chat" id="new-chat" type="button">
@@ -277,6 +282,55 @@
     <div class="lightbox-stage">
       <img id="lightbox-img" alt="地图高清预览">
     </div>
+  </dialog>
+
+  <dialog id="guide" aria-labelledby="guide-title">
+    <header>
+      <h2 id="guide-title">使用教程</h2>
+      <button type="button" id="guide-close" class="icon-button" data-icon="close" aria-label="关闭教程"></button>
+    </header>
+    <div class="guide-topics">
+      <details open>
+        <summary>用示例做第一张图</summary>
+        <ol>
+          <li>在「研究对话」展开「岷江流域地形示例」，选中「合成地形 DEM」。这一步无需登录或配置模型。</li>
+          <li>在「出图风格」选「地形图集」，点「自定义」调整色带和等高线，保存后点地图查看大图。</li>
+          <li>选择 PNG、PDF 或 SVG，点「导出」。已导出的图可以在「产出文件」中再次下载。</li>
+        </ol>
+      </details>
+      <details>
+        <summary>换成自己的研究区和数据</summary>
+        <p>新建研究对话，点「上传本地图层」，选择 GeoTIFF、GeoJSON 或打包成 ZIP 的 Shapefile。也可以先设置研究区，再下载高程或 OSM 数据。在「下载任务」中查看进度。</p>
+      </details>
+      <details>
+        <summary>接入模型并提问</summary>
+        <p>安装 OpenCode 后打开「设置」。选择「自带 API」并填写模型信息，或连接提供官方模型的共享社区，用邮箱验证登录并确认额度。</p>
+        <p>先用合成数据试试「统计当前高程图层的海拔范围，说明单位」。模型可运行本机命令，任务内容可能发送给服务方，请先确认数据可以共享。表单保存的个人密钥在本机以明文存储。</p>
+      </details>
+      <details>
+        <summary>分享地图与参与共建</summary>
+        <p>进入「地理社区」，先查看当前是本机社区还是共享社区。登录后可以分享地图、发布问题或发起共建招募。本机帖子只留在本机。共享社区的访客可以看到你发布的内容。</p>
+      </details>
+    </div>
+    <footer>
+      <button type="button" id="replay-tour" class="primary"><span data-icon="refresh"></span>重看新手引导</button>
+    </footer>
+  </dialog>
+
+  <dialog id="tour" aria-labelledby="tour-title" aria-describedby="tour-text">
+    <div id="tour-spotlight" aria-hidden="true"></div>
+    <section id="tour-card">
+      <div aria-live="polite" aria-atomic="true">
+        <h2 id="tour-title"></h2>
+        <p id="tour-text"></p>
+      </div>
+      <button type="button" id="tour-skip" class="quiet small" aria-label="跳过新手引导">跳过</button>
+      <footer>
+        <span id="tour-count"></span>
+        <button type="button" id="tour-prev" class="quiet bordered">上一步</button>
+        <button type="button" id="tour-next" class="primary" autofocus>下一步</button>
+      </footer>
+    </section>
   </dialog>
 
   <div class="notice" id="notice" role="status" aria-live="polite" hidden></div>

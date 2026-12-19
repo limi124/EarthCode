@@ -22,7 +22,7 @@ def check(wb, address):
     headers = {"Content-Type": "application/json"}
 
     def call(path, data=None, status=200):
-        body = None if data is None else json.dumps(data).encode()
+        body = data if data is None or isinstance(data, bytes) else json.dumps(data).encode()
         method = "GET" if data is None else "POST"
         with closing(HTTPConnection(*address, timeout=30)) as client:
             client.request(method, "/api/" + path, body, headers)
@@ -36,6 +36,7 @@ def check(wb, address):
 
     state = call("state")
     assert state["app"]["version"] and state["settings"]["api_provider"] == "opencode"
+    assert state["app"]["onboarding_seen"] is False
     assert not state["settings"]["api_key_set"] and not state.get("account")
     demo = state["threads"][0]
     layer = demo["layers"][0]["id"]
@@ -58,6 +59,29 @@ def check(wb, address):
     saved = call("state")["settings"]
     assert saved["api_provider"] == "custom" and saved["api_base_url"] == endpoint
     assert saved["api_key_set"] and "api_key" not in saved
+
+    # The launcher and browser both read state before the user sees the tour.
+    marker = wb.DATA / "onboarding-v1.done"
+    route = "onboarding/seen"
+    assert call("state")["app"]["onboarding_seen"] is False
+    call(route, status=404)
+    for invalid in (b"", b"null", [], {"seen": True}):
+        call(route, invalid, 400)
+    with patch.dict(headers, {"Content-Type": "text/plain"}):
+        call(route, {}, 400)
+    assert not marker.exists()
+    existing = {name: (wb.DATA / name).read_bytes() for name in ("settings.json", "secrets.json")}
+    assert call(route, {}) == {"ok": True}
+    assert marker.is_file() and call("state")["app"]["onboarding_seen"] is True
+    timestamp = marker.stat().st_mtime_ns
+    assert call(route, {}) == {"ok": True} and marker.stat().st_mtime_ns == timestamp
+    assert all((wb.DATA / name).read_bytes() == content for name, content in existing.items())
+    other = wb.DATA / "second-profile"
+    other.mkdir()
+    with patch.object(wb, "DATA", other):
+        assert call("state")["app"]["onboarding_seen"] is False
+        assert not (other / marker.name).exists()
+    assert call("state")["app"]["onboarding_seen"] is True
 
     runtime = {}
     wb.inject_api_env(runtime, saved)
@@ -145,7 +169,7 @@ def main():
                     finally:
                         server.shutdown()
                         worker.join()
-    print("PASS: offline state, map preview/export, key protection, anonymous and signed-in chat/retry (mock runner)")
+    print("PASS: offline state, onboarding, map preview/export, key protection, anonymous and signed-in chat/retry (mock runner)")
 
 
 if __name__ == "__main__":

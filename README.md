@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/limi124/EarthCode/actions/workflows/windows.yml"><img src="https://github.com/limi124/EarthCode/actions/workflows/windows.yml/badge.svg?branch=main" alt="Windows 自动测试"></a>
-  <a href="version.json"><img src="docs/platform.svg" alt="v0.2.0 · Windows x64 · Python 3.11"></a>
+  <a href="version.json"><img src="docs/platform.svg" alt="v0.2.1 · Windows x64 · Python 3.11"></a>
   <a href="LICENSE"><img src="docs/license.svg" alt="PolyForm Noncommercial 1.0.0"></a>
 </p>
 
@@ -33,7 +33,9 @@ $py = (Resolve-Path .\.venv\Scripts\python.exe).Path
 & $py scripts/desktop.py
 ~~~
 
-首次启动后，在「岷江流域地形示例」里选中 **合成地形 DEM**。试着切换右侧的「出图风格」，再点「自定义」调整等高线、色带和分辨率。下次启动可双击 `启动工作台.bat`。
+首次打开会显示 [8 步新手引导](docs/onboarding.png)。用左右方向键翻页，按 Esc 跳过。完成或跳过后，同一工作目录不会再次自动弹出。随时可以在侧栏顶部的「使用教程」中查阅操作说明或重看引导。
+
+在「岷江流域地形示例」里选中 **合成地形 DEM**。试着切换右侧的「出图风格」，再点「自定义」调整等高线、色带和分辨率。下次启动可双击 `启动工作台.bat`。
 
 | 学术白底 · Viridis | 蓝色等高 · Blues | 暗色科研 · Magma |
 | :---: | :---: | :---: |

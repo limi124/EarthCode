@@ -35,6 +35,7 @@ from workbench_downloads import Downloads
 import workbench_hosted as hosted
 
 ASSETS = ROOT / "workbench"
+ONBOARDING_MARKER = "onboarding-v1.done"
 HEX = re.compile(r"[a-f0-9]{12}")
 SKILL = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 LOCK = RLock()
@@ -1203,7 +1204,8 @@ class Workbench(BaseHTTPRequestHandler):
                                   "styles": STYLES, "cmaps": CMAPS, "default_map_config": DEFAULT_MAP_CONFIG,
                                   "downloads": DOWNLOADS.list() if DOWNLOADS else [], "running": sorted(RUNNING), "running_tools": live_tools,
                                   "gee": GEE_CHECK, "gee_installed": bool(find_spec("ee")),
-                                  "app": {"version": load(ROOT / "version.json")["version"]}})
+                                  "app": {"version": load(ROOT / "version.json")["version"],
+                                          "onboarding_seen": (DATA / ONBOARDING_MARKER).is_file()}})
             if not post and parts == ["api", "gis"]:
                 return self.json(gis_settings())
             if not post and len(parts) == 4 and parts[:2] == ["api", "files"]:
@@ -1227,7 +1229,8 @@ class Workbench(BaseHTTPRequestHandler):
                 return
             if not post and len(parts) == 5 and parts[:2] == ["api", "preview"]:
                 return self.send(map_preview(*parts[2:]), "image/png")
-            if not post and len(parts) == 1 and parts[0] in {"", "app.css", "app.js", "community.css", "community.js", "p0.js"}:
+            if not post and len(parts) == 1 and parts[0] in {
+                    "", "app.css", "app.js", "community.css", "community.js", "p0.js", "tour.css", "tour.js"}:
                 file = ASSETS / (parts[0] or "index.html")
                 return self.send(file.read_bytes(), (mimetypes.guess_type(file)[0] or "text/plain") + "; charset=utf-8")
             if post:
@@ -1253,6 +1256,16 @@ class Workbench(BaseHTTPRequestHandler):
         global GEE_AUTH
         raw = self.body()
         data = {} if parts[-1] in {"upload", "import"} else json.loads(raw or b"{}")
+        if parts == ["api", "onboarding", "seen"]:
+            if self.headers.get_content_type() != "application/json" or not raw or data != {}:
+                raise ValueError("请发送空 JSON 对象。")
+            # The desktop launcher probes /api/state before opening the window.
+            # Only an explicit acknowledgement from the UI counts as a visit.
+            with LOCK:
+                marker = DATA / ONBOARDING_MARKER
+                if not marker.is_file():
+                    marker.touch()
+            return self.json({"ok": True})
         if len(parts) == 4 and parts[:2] == ["api", "downloads"]:
             if parts[3] == 'cancel':
                 return self.json(DOWNLOADS.cancel(parts[2]))
